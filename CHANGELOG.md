@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8.2
+
+### 🚀 Features
+
+- *(theme)* Replace toxic arachnid with nord, one dark and rose pine
+- *(theme)* Add catppuccin latte with light chrome support
+
+### 🐛 Bug Fixes
+
+- *(docs)* Improve accessibility and modern css of the docs site
+- Close the remaining 1.0 gates (#37)
+
+### 💼 Other
+
+- *(ci)* Move macos runners from macos-14 to macos-15
 ## v0.8.1
 
 ### 🚀 Features
@@ -17,6 +32,10 @@
 ### 🧪 Testing
 
 - *(state)* Pin the 0.8.0 upgrade path with released fixtures
+
+### ⚙️ Miscellaneous Tasks
+
+- Release 0.8.1
 ## v0.8.0
 
 ### 🚀 Features
