@@ -41,6 +41,6 @@ sh state/capture.sh "$dir"/kumo-*/kumo state/resume-0.8.0.json
 ```
 
 The 0.7.6 fixture was captured from the 0.7.6 release (its `echo` marker reads
-`FIXTURE_SCROLLBACK_0_7_6`), the 0.8.0 one from the 0.8.0 release asset; paths
-are throwaway `mktemp` directories. The same released binary drives the live
-upgrade test (`KUMO_PREV_BIN`).
+`FIXTURE_SCROLLBACK_0_7_6`), the 0.8.0 one from the 0.8.0 release asset, and the
+0.8.1 one from a release build of the `v0.8.1` tag; paths are throwaway `mktemp`
+directories. The same binary drives the live upgrade test (`KUMO_PREV_BIN`).
