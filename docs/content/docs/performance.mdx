@@ -21,17 +21,27 @@ socket, 80×24 panes, 2026-10-28.
 | **Memory per pane**: daemon RSS, empty pane | ~0.6 MiB |
 | **Memory per pane**: daemon RSS, full 10 000-line scrollback | ~1.4 MiB |
 
+Client cost of drawing one frame after a keystroke, sidebar and status bar
+hidden, measured on `main` after 0.8.1 on 2026-12-13 (slowest of three runs):
+
+| Measurement | Result |
+| --- | --- |
+| **Client render**: 120×40, one pane | p50 0.13 ms · p95 0.18 ms |
+| **Client render**: 240×80, four panes | p50 0.27 ms · p95 0.31 ms |
+
 Memory counts the daemon process only (terminal emulator, scrollback and
 buffers), averaged over 16 panes; the shell or agent running in each pane is a
 separate process and is not included.
 
 ## Reproducing
 
-The benchmarks are ignored tests in `app/kumo/tests/runtime.rs`. Each starts
-an isolated daemon, so they don't touch your running sessions:
+The benchmarks are ignored tests. The daemon ones live in
+`app/kumo/tests/runtime.rs` and start an isolated daemon, so they don't touch
+your running sessions; the client one draws to an in-memory terminal:
 
 ```sh
 cargo test --release -p kumo --test runtime benchmark -- --ignored --nocapture --test-threads=1
+cargo test --release -p kumo --bin kumo benchmark_echo_render_cost -- --ignored --nocapture
 ```
 
 | Benchmark | Measures |
@@ -39,6 +49,7 @@ cargo test --release -p kumo --test runtime benchmark -- --ignored --nocapture -
 | `benchmark_pane_write_to_incremental_frame` | typing latency |
 | `benchmark_attach_to_first_full_frame` | handshake and attach latency |
 | `benchmark_daemon_memory_per_pane` | memory per pane |
+| `benchmark_echo_render_cost` | client render |
 
 The numbers are re-measured and updated here for each release. Results depend
 on hardware and system load, so compare runs on the same machine.
