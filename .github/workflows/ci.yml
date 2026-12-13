@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # release.yml runs these checks on the tag before it publishes anything.
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -47,7 +49,7 @@ jobs:
         with:
           path: vendor/libghostty-vt/.zig-cache
           key: zig-${{ runner.os }}-ci-${{ hashFiles('vendor/libghostty-vt/build.zig.zon', 'vendor/libghostty-vt/VERSION') }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.0
         with:
           components: clippy
       - uses: swatinem/rust-cache@v2

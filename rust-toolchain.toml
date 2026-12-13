@@ -1,0 +1,5 @@
+# Pinned so a new stable clippy can't turn CI red without a code change, and so
+# local checks match CI. Bump together with `.github/workflows/ci.yml`.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy"]
