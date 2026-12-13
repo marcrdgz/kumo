@@ -146,6 +146,11 @@ fn json_reply_shapes_are_stable() {
     assert_golden("agent_explain", &daemon.ok(&["agent", "explain", "-p", &pane]));
     assert_golden("worktree_list", &daemon.ok(&["worktree", "list"]));
     assert_golden("worktree_current", &daemon.ok(&["worktree", "current"]));
+    assert_golden("worktree_set", &daemon.ok(&["worktree", "set", "--comment", "golden"]));
+
+    let skill = daemon.root.join("SKILL.md");
+    assert_golden("agent_skill", &daemon.ok(&["agent", "skill"]));
+    assert_golden("agent_skill_install", &daemon.ok(&["agent", "skill", "--output", skill.to_str().unwrap()]));
 
     daemon.ok(&["pane", "send-keys", "-p", &pane, "echo", "Space", "KUMO_GOLDEN", "Enter"]);
     assert_golden("pane_wait_output", &daemon.ok(&["pane", "wait-output", &pane, "KUMO_GOLDEN", "--timeout", "10s"]));
@@ -177,6 +182,102 @@ fn errors_have_stable_codes_and_exit_status() {
     assert_eq!((status, &json["error"]["code"]), (1, &Value::String("session_not_found".into())), "{json}");
     assert_golden("error", &json);
 
+    daemon.ok(&["kill"]);
+}
+
+/// Spawn a scripted agent with its own detection manifest and return its pane
+/// id: idle at its prompt, then blocked on a question once it gets a task.
+fn spawn_fake_agent(daemon: &Daemon) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let manifests = daemon.root.join("agent-detection");
+    std::fs::create_dir_all(&manifests).unwrap();
+    std::fs::write(
+        manifests.join("fake.toml"),
+        "[agent]\nid = \"fake\"\n\
+         [[blocked]]\ntests = [{ region = \"screen\", contains = \"fake: allow?\" }]\n\
+         [[idle]]\ntests = [{ region = \"screen\", contains = \"fake: ready\" }]\n",
+    )
+    .unwrap();
+    daemon.ok(&["reload"]);
+
+    let program = daemon.root.join("fake");
+    std::fs::write(&program, "#!/bin/sh\necho 'fake: ready'\nread -r task\necho 'fake: allow?'\nread -r answer\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    daemon.ok(&["agent", "spawn", program.to_str().unwrap()]);
+    daemon.ok(&["agent", "status"])["agents"][0]["pane_id"].as_u64().unwrap().to_string()
+}
+
+#[test]
+fn agent_waits_reply_with_the_status_and_fail_when_blocked() {
+    let daemon = Daemon::start();
+    let pane = spawn_fake_agent(&daemon);
+
+    let idle = daemon.ok(&["agent", "wait", &pane, "--until", "idle", "--timeout", "10s"]);
+    assert_eq!(idle["status"], "idle", "{idle}");
+    assert_golden("agent_wait", &idle);
+
+    let blocked = daemon.ok(&["agent", "prompt", &pane, "do it", "--wait", "blocked", "--timeout", "10s"]);
+    assert_eq!(blocked["status"], "blocked", "{blocked}");
+    assert_golden("agent_wait", &blocked);
+
+    daemon.fails_with(&["agent", "wait", &pane, "--until", "idle", "--timeout", "1s"], "agent_blocked");
+    daemon.fails_with(&["agent", "prompt", &pane, "again"], "agent_blocked");
+    daemon.ok(&["kill"]);
+}
+
+#[test]
+fn worktree_and_pattern_errors_have_stable_codes() {
+    let daemon = Daemon::start();
+    let pane = first_pane(&daemon).to_string();
+    daemon.fails_with(&["pane", "wait-output", &pane, "--regex", "(", "--timeout", "1s"], "bad_regex");
+
+    let plain = daemon.root.join("not-a-repo");
+    std::fs::create_dir_all(&plain).unwrap();
+    daemon.ok(&["session", "new", plain.to_str().unwrap(), "--name", "plain"]);
+    daemon.fails_with(&["worktree", "list", "-s", "plain"], "worktree_list_failed");
+
+    let missing = daemon.root.join("missing");
+    let missing = missing.to_str().unwrap();
+    daemon.fails_with(&["worktree", "current", "--path", missing], "worktree_current_failed");
+    daemon.fails_with(&["worktree", "current", "-s", "no-such-session"], "session_not_found");
+    daemon.fails_with(&["worktree", "set", "--path", missing, "--comment", "x"], "invalid_argument");
+    daemon.fails_with(&["worktree", "set", "--status", "no-such-status"], "invalid_argument");
+    daemon.fails_with(&["worktree", "list", "-s", "no-such-session"], "session_not_found");
+    for args in [&["worktree", "open", missing][..], &["worktree", "rm", missing], &["worktree", "rm", "--force", missing], &["session", "new", missing], &["tab", "new", missing]] {
+        daemon.fails_with(args, "invalid_argument");
+    }
+    daemon.ok(&["kill"]);
+}
+
+/// The daemon has its own cwd, so the CLI resolves relative directories.
+#[test]
+fn relative_directories_resolve_against_the_caller() {
+    let daemon = Daemon::start();
+    std::fs::create_dir_all(daemon.root.join("caller/project")).unwrap();
+    let output = Daemon::env(&mut Command::new(env!("CARGO_BIN_EXE_kumo")), &daemon.root)
+        .args(["session", "new", "project", "--name", "relative", "--json"])
+        .current_dir(daemon.root.join("caller"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    let sessions = daemon.ok(&["session", "list"]);
+    let created = sessions["sessions"].as_array().unwrap().iter().find(|s| s["name"] == "relative").unwrap();
+    assert!(created["workspace"].as_str().unwrap().ends_with("caller/project"), "{created}");
+    daemon.ok(&["kill"]);
+}
+
+/// Git still lists a worktree whose directory was deleted by hand, and
+/// `--force` clears it.
+#[test]
+fn a_deleted_worktree_can_still_be_removed() {
+    let daemon = Daemon::start();
+    let worktree = daemon.root.join("gone");
+    let path = worktree.to_str().unwrap();
+    let added = Command::new("git").args(["worktree", "add", "-q", "-b", "gone", path]).current_dir(daemon.root.join("ws")).status().unwrap();
+    assert!(added.success());
+    std::fs::remove_dir_all(&worktree).unwrap();
+    daemon.ok(&["worktree", "rm", "--force", path]);
+    assert_eq!(daemon.ok(&["worktree", "list"])["worktrees"].as_array().unwrap().len(), 1);
     daemon.ok(&["kill"]);
 }
 

@@ -104,9 +104,10 @@ pub fn run(launch: Launch) -> Result<()> {
     client_loop(stream, &pre)
 }
 
+/// The explicit workspace, made absolute: a running daemon has its own cwd.
 fn workspace_for(launch: &Launch) -> Option<PathBuf> {
     match launch {
-        Launch::New(Some(p)) => Some(p.clone()),
+        Launch::New(Some(p)) => Some(std::path::absolute(p).unwrap_or_else(|_| p.clone())),
         _ => None,
     }
 }

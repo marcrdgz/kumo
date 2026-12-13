@@ -1028,6 +1028,9 @@ impl App {
         if let Some(name) = name.filter(|n| is_tab_selector(n)) {
             return Ok(format!("error: invalid_argument: tab name {name:?} looks like a tab id or position"));
         }
+        if let Some(ws) = workspace.as_ref().filter(|ws| !ws.is_dir()) {
+            return Ok(format!("error: invalid_argument: no directory at {}", ws.display()));
+        }
         let ws = workspace.unwrap_or_else(|| self.sessions[idx].workspace.clone());
         let custom_name = name.map(|n| self.unique_tab_name(idx, n));
         let sid = self.sessions[idx].id;

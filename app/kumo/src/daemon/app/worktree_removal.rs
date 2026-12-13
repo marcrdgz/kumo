@@ -114,6 +114,19 @@ fn remove_checkout(path: &Path, root: &Path, branch: Option<String>, force: bool
     Ok(message)
 }
 
+/// Whether Git lists `path` as a worktree of `repo_root`. The directory may be
+/// gone, so symlinks are resolved on its parent.
+fn is_registered_worktree(repo_root: &Path, path: &Path) -> Result<bool, String> {
+    let resolved = path
+        .parent()
+        .and_then(|parent| std::fs::canonicalize(parent).ok())
+        .zip(path.file_name())
+        .map(|(parent, name)| parent.join(name));
+    Ok(kumo_core::worktrees::list_worktrees(repo_root)?
+        .iter()
+        .any(|w| w.path == path || Some(&w.path) == resolved.as_ref()))
+}
+
 impl App {
     /// Start removing the worktree at `path` (and optionally its branch).
     /// Finds the repo root from `path` or the given `repo_hint`, performs a
@@ -147,6 +160,11 @@ impl App {
         let Some(repo_root) = repo_root else { return Err("not a git repository".to_string()); };
         if kumo_core::worktrees::is_main_worktree(&repo_root, path)? {
             return Err(format!("refusing to remove the main worktree {}", path.display()));
+        }
+        // A worktree whose directory was deleted by hand can still be removed:
+        // Git keeps it registered until then.
+        if !path.is_dir() && !is_registered_worktree(&repo_root, path)? {
+            return Err(format!("invalid_argument: no worktree at {}", path.display()));
         }
 
         // The safe action must be non-destructive: reject dirty or untracked
