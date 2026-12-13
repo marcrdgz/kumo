@@ -28,7 +28,8 @@ pub struct WorktreeInfo {
 }
 
 /// Run `git -C <ws> <args>`, returning stdout on success or the trimmed
-/// stderr (or a synthesized message) on failure.
+/// stderr (or a synthesized message) on failure. Git's `fatal: ` prefix is
+/// dropped: control replies read `<word>: <detail>` as an error code.
 fn git(ws: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let out = std::process::Command::new("git")
         .arg("-C")
@@ -37,11 +38,13 @@ fn git(ws: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .output()
         .map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let err = stderr.trim();
+        let err = err.strip_prefix("fatal: ").unwrap_or(err);
         return Err(if err.is_empty() {
             format!("git {} failed", args.first().copied().unwrap_or(""))
         } else {
-            err
+            err.to_string()
         });
     }
     Ok(out.stdout)

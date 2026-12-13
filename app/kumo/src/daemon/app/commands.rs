@@ -327,6 +327,9 @@ impl App {
             .map(|n| n.to_string())
             .unwrap_or_else(|| self.default_session_name());
         let name = self.unique_session_name(&name);
+        if let Some(ws) = workspace.filter(|ws| !ws.is_dir()) {
+            return Ok(invalid_argument(&format!("no directory at {}", ws.display())));
+        }
         match workspace {
             Some(ws) => self.new_session_in_workspace(name.clone(), ws.clone())?,
             None => self.new_session_with_name(name.clone())?,
@@ -748,10 +751,10 @@ impl App {
     /// the kumo-side flags the picker renders (main tree, already-open) plus checkpoint fields.
     pub(crate) fn worktree_list(&self, session: &str) -> Result<Vec<WireWorktree>> {
         let Some(ws) = self.sessions.iter().find(|s| s.name == session).map(|s| s.workspace.clone()) else {
-            return Ok(Vec::new());
+            return Err(anyhow!("session_not_found: no session {session:?}"));
         };
         let items = kumo_core::worktrees::list_worktrees(&ws)
-            .map_err(|e| anyhow!("{e}"))?;
+            .map_err(|e| anyhow!("worktree_list_failed: {e}"))?;
         let rows = items
             .into_iter()
             .enumerate()
@@ -870,6 +873,9 @@ impl App {
             return Ok(no_session(session));
         }
         let target = self.resolve_worktree_path(session, path)?;
+        if !target.is_dir() {
+            return Ok(invalid_argument(&format!("no directory at {}", target.display())));
+        }
         // Validate status via protocol helper
         let status_norm: Option<Option<String>> = match status {
             None => None,
@@ -878,7 +884,7 @@ impl App {
                 if trimmed.is_empty() {
                     Some(None)
                 } else if kumo_protocol::WorktreeStatus::parse(trimmed).is_none() {
-                    return Ok(format!("invalid status {trimmed:?} (use todo|in-progress|in-review|completed)"));
+                    return Ok(invalid_argument(&format!("invalid status {trimmed:?} (use todo|in-progress|in-review|completed)")));
                 } else {
                     Some(Some(trimmed.to_ascii_lowercase()))
                 }
@@ -903,14 +909,18 @@ impl App {
     }
 
     /// Query the checkpoint for a session's workspace (or explicit `path`).
+    /// Errors read `<code>: <detail>`.
     pub(crate) fn worktree_current(&self, session: &str, path: Option<&std::path::Path>) -> Result<Option<WireWorktree>> {
         let Some(ws) = self.sessions.iter().find(|s| s.name == session).map(|s| s.workspace.clone()) else {
-            return Ok(None);
+            return Err(anyhow!("session_not_found: no session {session:?}"));
         };
         let target = match path {
             Some(path) => self.resolve_worktree_path(session, path)?,
             None => ws.clone(),
         };
+        if !target.is_dir() {
+            return Err(anyhow!("worktree_current_failed: no directory at {}", target.display()));
+        }
         let branch = kumo_core::worktrees::list_worktrees(&target).ok().and_then(|list| {
             let canon = std::fs::canonicalize(&target).ok();
             list.into_iter().find(|w| {
@@ -950,6 +960,9 @@ impl App {
             return Ok(no_session(session));
         }
         let target = self.resolve_worktree_path(session, path)?;
+        if !target.is_dir() {
+            return Ok(invalid_argument(&format!("no directory at {}", target.display())));
+        }
         self.open_session_in_worktree(&target, None)?;
         Ok(format!("opened {target:?}"))
     }

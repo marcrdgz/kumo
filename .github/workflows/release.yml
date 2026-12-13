@@ -44,8 +44,16 @@ on:
       - '**[0-9]+.[0-9]+.[0-9]+*'
 
 jobs:
+  # A tag must pass the same build, tests and clippy as `main` before `plan`
+  # creates the release.
+  check:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   # Run 'dist plan' (or host) to determine what tasks we need to do
   plan:
+    needs: check
     runs-on: "ubuntu-22.04"
     outputs:
       val: ${{ steps.plan.outputs.manifest }}

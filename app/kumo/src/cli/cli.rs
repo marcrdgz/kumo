@@ -308,7 +308,7 @@ fn run_inner(args: &[String]) -> Result<()> {
         }
         CliCmd::WorktreeCurrent { session, path } => {
             let sess = resolve_session(&mut stream, session)?;
-            let path = path.map(resolve_cli_worktree_path);
+            let path = path.map(resolve_cli_path);
             kumo_core::protocol::write_framed(&mut stream, &Command::WorktreeCurrent { session: sess.clone(), path: path.clone() })?;
             stream.set_read_timeout(Some(Duration::from_millis(2000)))?;
             loop {
@@ -369,14 +369,14 @@ fn run_inner(args: &[String]) -> Result<()> {
         }
         CliCmd::WorktreeOpen { session, path } => {
             let sess = resolve_session(&mut stream, session)?;
-            let cmd = Command::WorktreeOpen { session: sess, path: resolve_cli_worktree_path(path) };
+            let cmd = Command::WorktreeOpen { session: sess, path: resolve_cli_path(path) };
             kumo_core::protocol::write_framed(&mut stream, &cmd)?;
             read_reply(&mut stream, json)?;
             Ok(())
         }
         CliCmd::WorktreeRemove { session, path, force } => {
             let sess = resolve_session(&mut stream, session)?;
-            let cmd = Command::WorktreeRemove { session: sess, path: resolve_cli_worktree_path(path), force };
+            let cmd = Command::WorktreeRemove { session: sess, path: resolve_cli_path(path), force };
             kumo_core::protocol::write_framed(&mut stream, &cmd)?;
             read_reply(&mut stream, json)?;
             Ok(())
@@ -384,7 +384,7 @@ fn run_inner(args: &[String]) -> Result<()> {
         CliCmd::WorktreeSet { session, path, comment, status } => {
             let sess = resolve_session(&mut stream, session)?;
             let pbuf = if let Some(p) = path {
-                resolve_cli_worktree_path(p)
+                resolve_cli_path(p)
             } else {
                 // Default to session workspace
                 let sessions = fetch_session_list(&mut stream)?;
@@ -439,7 +439,7 @@ fn run_inner(args: &[String]) -> Result<()> {
                 CliCmd::Reload => Command::ReloadConfig,
                 CliCmd::Restart => Command::Restart,
                 CliCmd::SessionNew { name, workspace } => {
-                    Command::SessionNew { name, workspace }
+                    Command::SessionNew { name, workspace: workspace.map(resolve_cli_path) }
                 }
                 CliCmd::SessionKill { name } => Command::SessionKill { name },
                 CliCmd::SessionAttach { name } => Command::SessionFocus { name },
@@ -447,7 +447,7 @@ fn run_inner(args: &[String]) -> Result<()> {
                 CliCmd::TabNew { session, name, workspace } => Command::TabNew {
                     session: resolve_session(&mut stream, session)?,
                     name,
-                    workspace,
+                    workspace: workspace.map(resolve_cli_path),
                 },
                 CliCmd::TabClose { session, tab } => Command::TabClose {
                     session: resolve_session(&mut stream, session)?,
@@ -1566,7 +1566,7 @@ fn connect_daemon() -> Result<UnixStream> {
 /// directory. Avoid canonicalizing here: a path may not exist yet, and Git
 /// can still resolve lexical `..` components when it receives the absolute
 /// path.
-fn resolve_cli_worktree_path(path: PathBuf) -> PathBuf {
+fn resolve_cli_path(path: PathBuf) -> PathBuf {
     if path.is_absolute() {
         return path;
     }
@@ -2165,12 +2165,12 @@ mod tests {
 
     #[test]
     fn worktree_cli_paths_are_absolute_without_canonicalizing() {
-        let relative = resolve_cli_worktree_path(PathBuf::from("../worktrees/feature"));
+        let relative = resolve_cli_path(PathBuf::from("../worktrees/feature"));
         assert!(relative.is_absolute());
         assert!(relative.ends_with("../worktrees/feature"));
 
         let absolute = PathBuf::from("/tmp/kumo-worktree");
-        assert_eq!(resolve_cli_worktree_path(absolute.clone()), absolute);
+        assert_eq!(resolve_cli_path(absolute.clone()), absolute);
     }
 
     #[test]

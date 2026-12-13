@@ -322,10 +322,9 @@ fn run_daemon_at(path: std::path::PathBuf, launch: Launch, mut autosave: Option<
                             let _ = send_to(&mut clients, id, &DaemonEvent::Worktrees { items });
                         }
                         Err(e) => {
-                            let _ = send_to(&mut clients, id, &DaemonEvent::Error {
-                                code: "worktree_list_failed".to_string(),
-                                message: format!("{e:#}"),
-                            });
+                            let error = format!("{e:#}");
+                            let (code, message) = error_reply_parts(&error);
+                            let _ = send_to(&mut clients, id, &DaemonEvent::Error { code: code.into(), message: message.into() });
                             let _ = send_to(&mut clients, id, &DaemonEvent::Worktrees { items: Vec::new() });
                         }
                     }
@@ -336,10 +335,9 @@ fn run_daemon_at(path: std::path::PathBuf, launch: Launch, mut autosave: Option<
                             let _ = send_to(&mut clients, id, &DaemonEvent::Worktrees { items });
                         }
                         Err(e) => {
-                            let _ = send_to(&mut clients, id, &DaemonEvent::Error {
-                                code: "worktree_list_failed".to_string(),
-                                message: format!("{e:#}"),
-                            });
+                            let error = format!("{e:#}");
+                            let (code, message) = error_reply_parts(&error);
+                            let _ = send_to(&mut clients, id, &DaemonEvent::Error { code: code.into(), message: message.into() });
                             let _ = send_to(&mut clients, id, &DaemonEvent::Worktrees { items: Vec::new() });
                         }
                     }
@@ -395,10 +393,9 @@ fn run_daemon_at(path: std::path::PathBuf, launch: Launch, mut autosave: Option<
                             let _ = send_to(&mut clients, id, &DaemonEvent::WorktreeCurrent { info });
                         }
                         Err(e) => {
-                            let _ = send_to(&mut clients, id, &DaemonEvent::Error {
-                                code: "worktree_current_failed".to_string(),
-                                message: format!("{e:#}"),
-                            });
+                            let error = format!("{e:#}");
+                            let (code, message) = error_reply_parts(&error);
+                            let _ = send_to(&mut clients, id, &DaemonEvent::Error { code: code.into(), message: message.into() });
                             let _ = send_to(&mut clients, id, &DaemonEvent::WorktreeCurrent { info: None });
                         }
                     }
@@ -613,17 +610,11 @@ fn run_daemon_at(path: std::path::PathBuf, launch: Launch, mut autosave: Option<
                             let (code, message) = error_reply_parts(&msg);
                             let _ = send_to(&mut clients, id, &DaemonEvent::Error { code: code.into(), message: message.into() });
                         }
-                        Ok(msg) if msg.starts_with("started ") => {
+                        Ok(_) => {
                             let pinned = app.pane_os_pid(pane_id);
                             let expected = crate::daemon::pane::normalize_agent_kind(&kind);
                             let ready = format!("started {expected} in pane {pane_id}");
                             waits.add_agent_start(id, pane_id, expected, AGENT_START_TIMEOUT_MS, pinned, ready);
-                        }
-                        Ok(msg) => {
-                            let _ = send_to(&mut clients, id, &DaemonEvent::Error {
-                                code: "agent_start_failed".into(),
-                                message: msg,
-                            });
                         }
                         Err(e) => {
                             let _ = send_to(&mut clients, id, &DaemonEvent::Error { code: "error".into(), message: format!("{e:#}") });

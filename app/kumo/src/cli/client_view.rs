@@ -1610,8 +1610,8 @@ impl View {
         // First check without right arrow
         let mut visible_end = self.tab_scroll;
         let avail_no_arrow = base_avail.saturating_sub(plus_reserve);
-        for idx in self.tab_scroll..sess.tabs.len() {
-            let w = tab_width(idx + 1, &sess.tabs[idx].name, self.tab_has_agent(&sess.tabs[idx])) + 1;
+        for (idx, tab) in sess.tabs.iter().enumerate().skip(self.tab_scroll) {
+            let w = tab_width(idx + 1, &tab.name, self.tab_has_agent(tab)) + 1;
             if cur + w - 1 > avail_no_arrow { break; }
             cur += w;
             visible_end = idx + 1;
@@ -1638,8 +1638,8 @@ impl View {
             let avail = area.width.saturating_sub(if has_left {1} else {0}).saturating_sub(plus_reserve).saturating_sub(1);
             let mut cur: u16 = 0;
             let mut visible_end = scroll;
-            for idx in scroll..sess.tabs.len() {
-                let w = tab_width(idx + 1, &sess.tabs[idx].name, self.tab_has_agent(&sess.tabs[idx])) + 1;
+            for (idx, tab) in sess.tabs.iter().enumerate().skip(scroll) {
+                let w = tab_width(idx + 1, &tab.name, self.tab_has_agent(tab)) + 1;
                 if cur + w - 1 > avail { break; }
                 cur += w;
                 visible_end = idx + 1;
@@ -1650,8 +1650,8 @@ impl View {
                     let av = area.width.saturating_sub(if has_l {1} else {0}).saturating_sub(plus_reserve).saturating_sub(1);
                     let mut c: u16 = 0;
                     let mut e = s;
-                    for idx in s..sess.tabs.len() {
-                        let w = tab_width(idx + 1, &sess.tabs[idx].name, self.tab_has_agent(&sess.tabs[idx])) + 1;
+                    for (idx, tab) in sess.tabs.iter().enumerate().skip(s) {
+                        let w = tab_width(idx + 1, &tab.name, self.tab_has_agent(tab)) + 1;
                         if c + w - 1 > av { break; }
                         c += w;
                         e = idx + 1;
@@ -1693,8 +1693,7 @@ impl View {
         let has_right = self.tab_right_arrow_rect().is_some();
         let plus_w: u16 = 3;
         let right_bound = (area.x as i32 + area.width as i32 - if has_right {1} else {0} - plus_w as i32 - 1).max(area.x as i32) as u16;
-        for idx in self.tab_scroll..sess.tabs.len() {
-            let tab = &sess.tabs[idx];
+        for (idx, tab) in sess.tabs.iter().enumerate().skip(self.tab_scroll) {
             let w = tab_width(idx + 1, &tab.name, self.tab_has_agent(tab));
             if cur_x + w > right_bound { break; }
             let pill = Rect::new(cur_x, area.y, w, 1);
@@ -3647,10 +3646,11 @@ fn palette_action_desc(action: Action) -> &'static str {
     }
 }
 
-/// The leader chord and keymap from the config, plus the problems found in
-/// them; an invalid leader falls back to the default.
+/// The leader chord and keymap from the config, plus the config problems to
+/// show the user: deprecated settings in use and invalid bindings. An invalid
+/// leader falls back to the default.
 fn keymap_from_config() -> (Chord, Vec<Binding>, Vec<String>) {
-    let mut warnings = Vec::new();
+    let mut warnings = kumo_core::config::deprecations();
     let leader = match kumo_core::config::leader() {
         Some(raw) => bindings::parse_chord(&raw).unwrap_or_else(|| {
             warnings.push(format!("keymap: invalid leader key {raw:?}; using ctrl+b"));
