@@ -539,6 +539,8 @@ pub struct Config {
     pub worktree: WorktreeConfig,
     /// Session persistence across reboots (`[persistence]`).
     pub persistence: PersistenceConfig,
+    /// Deprecated files and keys in use, as messages for the user.
+    pub deprecations: Vec<String>,
 }
 
 impl Default for Config {
@@ -558,6 +560,7 @@ impl Default for Config {
             notifications: NotificationsConfig::default(),
             worktree: WorktreeConfig::default(),
             persistence: PersistenceConfig::default(),
+            deprecations: Vec::new(),
         }
     }
 }
@@ -909,7 +912,17 @@ impl Config {
     /// present in the TOML file are touched, so flat and legacy fallbacks keep
     /// supplying everything else.
     fn apply_toml(&mut self, toml: TomlConfig) {
-        if let Some(v) = toml.ai_cmd {
+        for (used, alias, canonical) in [
+            (toml.ai_cmd_alias.is_some(), "ai_cmd", "ai-cmd"),
+            (toml.shell.is_some(), "shell", "[terminal] shell"),
+            (toml.leader_alias.is_some(), "leader", "[keymap] leader"),
+            (toml.agent_sound.is_some(), "agent-sound", "[notifications] sound"),
+        ] {
+            if used {
+                self.deprecations.push(format!("config: `{alias}` is deprecated; use `{canonical}`"));
+            }
+        }
+        if let Some(v) = toml.ai_cmd.or(toml.ai_cmd_alias) {
             if !v.is_empty() {
                 self.ai_cmd = Some(split_cmd(&v));
             }
@@ -1225,11 +1238,14 @@ struct PersistenceRaw {
 }
 
 /// Typed view of the canonical `config.toml`. Unknown keys are ignored (serde
-/// default), and `ai_cmd` stays accepted as an alias of `ai-cmd`.
+/// default).
 #[derive(Default, serde::Deserialize)]
 struct TomlConfig {
-    #[serde(rename = "ai-cmd", alias = "ai_cmd")]
+    #[serde(rename = "ai-cmd")]
     ai_cmd: Option<String>,
+    /// Deprecated alias of `ai-cmd`.
+    #[serde(rename = "ai_cmd")]
+    ai_cmd_alias: Option<String>,
     /// Deprecated top-level alias of `[terminal].shell`.
     shell: Option<String>,
     #[serde(rename = "update-check")]
@@ -1263,15 +1279,17 @@ struct TomlConfig {
 /// reading as fallbacks for back-compat.
 fn load_config() -> Config {
     let mut map = HashMap::new();
-    if let Some(legacy) = legacy_config_file() {
-        if let Ok(parsed) = parse_flat(&legacy) {
+    let mut deprecations = Vec::new();
+    for path in legacy_config_file().into_iter().chain([config_file()]) {
+        if let Ok(parsed) = parse_flat(&path) {
+            if !parsed.is_empty() {
+                deprecations.push(format!("config: {} is deprecated; move its settings to config.toml", path.display()));
+            }
             map.extend(parsed);
         }
     }
-    if let Ok(parsed) = parse_flat(&config_file()) {
-        map.extend(parsed);
-    }
     let mut cfg = Config::from_map(&map);
+    cfg.deprecations = deprecations;
     if let Some(toml) = parse_toml(&config_file_toml()) {
         cfg.apply_toml(toml);
     }
@@ -1606,6 +1624,12 @@ pub fn leader() -> Option<String> {
 /// config sets no bindings (the stock keymap applies).
 pub fn keymap_bindings() -> HashMap<String, String> {
     cached_config().keymap_bindings.clone()
+}
+
+/// Deprecated config files and keys in use, as messages for the user. They
+/// keep working until the next major release (see the compatibility policy).
+pub fn deprecations() -> Vec<String> {
+    cached_config().deprecations.clone()
 }
 
 /// The resolved session working-directory policy (`[terminal] new-cwd`):
@@ -2500,6 +2524,35 @@ mod tests {
         );
         let (prog, _) = ai_command();
         assert_eq!(prog, "codex", "unparsable TOML must fall back to the flat file");
+    }
+
+    #[test]
+    fn deprecated_files_and_keys_warn_and_keep_working() {
+        let _g = TEST_ENV_LOCK.lock().unwrap();
+        let cfg_dir = scratch_dir("cfg-deprecated");
+        let home = scratch_dir("home-deprecated");
+        let _guards = (
+            EnvGuard::set("KUMO_CONFIG_DIR", &cfg_dir.to_string_lossy()),
+            EnvGuard::set("HOME", &home.to_string_lossy()),
+        );
+        write(
+            &cfg_dir.join("config.toml"),
+            "ai-cmd = \"claude\"\n[terminal]\nshell = \"/bin/sh\"\n[keymap]\nleader = \"f12\"\n[notifications]\nsound = false\n",
+        );
+        assert_eq!(deprecations(), Vec::<String>::new(), "canonical keys must not warn");
+
+        write(&cfg_dir.join("config.toml"), "ai_cmd = \"codex\"\nshell = \"/bin/sh\"\nleader = \"f12\"\nagent-sound = false\n");
+        write(&cfg_dir.join("config"), "update-check = false\n");
+        write(&home.join(".kumo"), "new-cwd = home\n");
+        let warnings = deprecations();
+        for expected in [".kumo is", "/config is", "`ai_cmd`", "`shell`", "`leader`", "`agent-sound`"] {
+            assert!(warnings.iter().any(|w| w.contains(expected)), "no warning for {expected}: {warnings:?}");
+        }
+        assert_eq!(warnings.len(), 6, "{warnings:?}");
+        assert_eq!(ai_command().0, "codex");
+        assert_eq!(leader().as_deref(), Some("f12"));
+        assert!(!update_check_enabled());
+        assert_eq!(new_cwd(), NewCwd::Home);
     }
 
     #[test]

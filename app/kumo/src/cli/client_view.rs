@@ -3646,10 +3646,11 @@ fn palette_action_desc(action: Action) -> &'static str {
     }
 }
 
-/// The leader chord and keymap from the config, plus the problems found in
-/// them; an invalid leader falls back to the default.
+/// The leader chord and keymap from the config, plus the config problems to
+/// show the user: deprecated settings in use and invalid bindings. An invalid
+/// leader falls back to the default.
 fn keymap_from_config() -> (Chord, Vec<Binding>, Vec<String>) {
-    let mut warnings = Vec::new();
+    let mut warnings = kumo_core::config::deprecations();
     let leader = match kumo_core::config::leader() {
         Some(raw) => bindings::parse_chord(&raw).unwrap_or_else(|| {
             warnings.push(format!("keymap: invalid leader key {raw:?}; using ctrl+b"));
